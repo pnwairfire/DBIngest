@@ -1,55 +1,65 @@
 import sys
-sys.path.append('../')
+
+sys.path.append("../")
 import insertFunctions as iF
 import config_vault as cfgv
 import pandas as pd
 import catalogFunctions as cF
-sys.path.append('../dbInsert/')
+
+sys.path.append("../dbInsert/")
 import insertPrep as ip
 
-tableName = 'tblWOA_Climatology'
-rawFileName = '/media/nrhagen/Drobo/OpediaVault/observation/in-situ/cruise/WOA_climatology/doc/woa_climatology_metadata.xlsx'
+tableName = "tblWOA_Climatology"
+rawFileName = "/media/nrhagen/Drobo/OpediaVault/observation/in-situ/cruise/WOA_climatology/doc/woa_climatology_metadata.xlsx"
 ############################
 
-dataset_metadata = pd.read_excel(rawFileName, sheet_name = 0)
-vars_metadata = pd.read_excel(rawFileName,sheet_name = 1)
+dataset_metadata = pd.read_excel(rawFileName, sheet_name=0)
+vars_metadata = pd.read_excel(rawFileName, sheet_name=1)
 
 
 """ Strings """
-DB='Opedia'
-Table_Name = 'tblWOA_Climatology'
-Dataset_Name = 'tblWOA_Climatology'#dataset_metadata.iloc[0]['dataset_short_name']
-Dataset_Long_Name = dataset_metadata.iloc[0]['dataset_long_name']
-Data_Source = dataset_metadata.iloc[0]['dataset_doi']
-Distributor = 'https://www.nodc.noaa.gov/OC5/woa13/'
-Description = dataset_metadata.iloc[0]['dataset_description']
-Climatology = '1'
-Variables =  ', '.join(list(vars_metadata['var_short_name']))
-reference_list = (dataset_metadata.iloc[0]['dataset_references']).split(",")
+DB = "Opedia"
+Table_Name = "tblWOA_Climatology"
+Dataset_Name = "tblWOA_Climatology"  # dataset_metadata.iloc[0]['dataset_short_name']
+Dataset_Long_Name = dataset_metadata.iloc[0]["dataset_long_name"]
+Data_Source = dataset_metadata.iloc[0]["dataset_doi"]
+Distributor = "https://www.nodc.noaa.gov/OC5/woa13/"
+Description = dataset_metadata.iloc[0]["dataset_description"]
+Climatology = "1"
+Variables = ", ".join(list(vars_metadata["var_short_name"]))
+reference_list = (dataset_metadata.iloc[0]["dataset_references"]).split(",")
 
 
 DB_list = [DB] * len(vars_metadata)
 Dataset_Name_list = [Dataset_Name] * len(vars_metadata)
-short_name_list = list(vars_metadata['var_short_name'])
-long_name_list = list(vars_metadata['var_long_name'])
-unit_list = list(ip.NaNtoNone(vars_metadata['var_unit']))
+short_name_list = list(vars_metadata["var_short_name"])
+long_name_list = list(vars_metadata["var_long_name"])
+unit_list = list(ip.NaNtoNone(vars_metadata["var_unit"]))
 
-spatial_res_list = list(vars_metadata['var_spatial_res'])
-temporal_res_list = list(vars_metadata['var_temporal_res'])
+spatial_res_list = list(vars_metadata["var_spatial_res"])
+temporal_res_list = list(vars_metadata["var_temporal_res"])
 
-keyword_list = list(vars_metadata['var_keywords'])
-comment_list = list(ip.NaNtoNone(vars_metadata['var_comment']))
-Temporal_Coverage_Begin_list = ['NULL'] * len(vars_metadata)
-Temporal_Coverage_End_list = ['NULL'] * len(vars_metadata)
-Lat_Coverage_Begin_list = [cF.findSpatialBounds(Table_Name)['minLat']] * len(vars_metadata)
-Lat_Coverage_End_list = [cF.findSpatialBounds(Table_Name)['maxLat']] * len(vars_metadata)
-Lon_Coverage_Begin_list = [cF.findSpatialBounds(Table_Name)['minLon']] * len(vars_metadata)
-Lon_Coverage_End_list = [cF.findSpatialBounds(Table_Name)['maxLon']] * len(vars_metadata)
-Grid_Mapping_list = ['CRS']  * len(vars_metadata)
-Make_ID_list = ['1'] * len(vars_metadata)#obs
-Sensor_ID_list = ['2'] * len(vars_metadata) # insity
-Process_ID_list = ['2'] * len(vars_metadata) # Reprocessed
-Study_Domain_ID_list = ['10'] * len(vars_metadata)
+keyword_list = list(vars_metadata["var_keywords"])
+comment_list = list(ip.NaNtoNone(vars_metadata["var_comment"]))
+Temporal_Coverage_Begin_list = ["NULL"] * len(vars_metadata)
+Temporal_Coverage_End_list = ["NULL"] * len(vars_metadata)
+Lat_Coverage_Begin_list = [cF.findSpatialBounds(Table_Name)["minLat"]] * len(
+    vars_metadata
+)
+Lat_Coverage_End_list = [cF.findSpatialBounds(Table_Name)["maxLat"]] * len(
+    vars_metadata
+)
+Lon_Coverage_Begin_list = [cF.findSpatialBounds(Table_Name)["minLon"]] * len(
+    vars_metadata
+)
+Lon_Coverage_End_list = [cF.findSpatialBounds(Table_Name)["maxLon"]] * len(
+    vars_metadata
+)
+Grid_Mapping_list = ["CRS"] * len(vars_metadata)
+Make_ID_list = ["1"] * len(vars_metadata)  # obs
+Sensor_ID_list = ["2"] * len(vars_metadata)  # insity
+Process_ID_list = ["2"] * len(vars_metadata)  # Reprocessed
+Study_Domain_ID_list = ["10"] * len(vars_metadata)
 
 # print(DB_list, Dataset_Name_list, short_name_list, long_name_list, unit_list,temporal_res_list, spatial_res_list, Temporal_Coverage_Begin_list, Temporal_Coverage_End_list, Lat_Coverage_Begin_list, Lat_Coverage_End_list, Lon_Coverage_Begin_list, Lon_Coverage_End_list, Grid_Mapping_list,Make_ID_list, Sensor_ID_list, Process_ID_list, Study_Domain_ID_list, keyword_list, comment_list)
 # print(len(DB_list),len(Dataset_Name_list),len(short_name_list),len(long_name_list),len(unit_list),len(temporal_res_list),len(spatial_res_list),len(Temporal_Coverage_Begin_list),len(Temporal_Coverage_End_list),len(Lat_Coverage_Begin_list),len(Lat_Coverage_End_list),len(Lon_Coverage_Begin_list),len(Lon_Coverage_End_list),len(Grid_Mapping_list),len(Make_ID_list),len(Sensor_ID_list),len(Process_ID_list),len(Study_Domain_ID_list),len(keyword_list),len(comment_list))

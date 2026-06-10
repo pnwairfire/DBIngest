@@ -1,40 +1,43 @@
 import sys
-sys.path.append('../')
+
+sys.path.append("../")
 import insertFunctions as iF
 import config_vault as cfgv
 import pandas as pd
 import catalogFunctions as cF
-sys.path.append('../dbInsert/')
+
+sys.path.append("../dbInsert/")
 import insertPrep as ip
-sys.path.append('../summary_stats/')
+
+sys.path.append("../summary_stats/")
 import summary_stats_func as ssf
 
 """ Chisholm BigGrapa Bottle data Catalog Table"""
-tableName = 'tblBottle_Chisholm'
+tableName = "tblBottle_Chisholm"
 rawFilePath = cfgv.rep_BiGRAPA1_BottleData_Chisholm_raw
-rawFileName = 'BiGRAPA1_BottleData_2019-03-19_v1.1.xlsx'
-server = 'Rainier'
-keyword_col = 'var_keywords'
+rawFileName = "BiGRAPA1_BottleData_2019-03-19_v1.1.xlsx"
+server = "Rainier"
+keyword_col = "var_keywords"
 ############################
 
 # Variables = 'More than 50 variables: details can be found in tblVariables'
 
-dataset_metadata = pd.read_excel(rawFilePath + rawFileName, sheet_name = 1)
-vars_metadata = pd.read_excel(rawFilePath + rawFileName,sheet_name = 2)
+dataset_metadata = pd.read_excel(rawFilePath + rawFileName, sheet_name=1)
+vars_metadata = pd.read_excel(rawFilePath + rawFileName, sheet_name=2)
 
 
 """ Strings """
-DB='Opedia'
-Dataset_Name = dataset_metadata.iloc[0]['dataset_short_name']
-Dataset_Long_Name = dataset_metadata.iloc[0]['dataset_long_name']
-Data_Source = dataset_metadata.iloc[0]['dataset_source']
+DB = "Opedia"
+Dataset_Name = dataset_metadata.iloc[0]["dataset_short_name"]
+Dataset_Long_Name = dataset_metadata.iloc[0]["dataset_long_name"]
+Data_Source = dataset_metadata.iloc[0]["dataset_source"]
 
-Distributor = 'https://chisholmlab.mit.edu/'
+Distributor = "https://chisholmlab.mit.edu/"
 
-Description = dataset_metadata.iloc[0]['dataset_description']
-Climatology = 'NULL'
-Variables =  ', '.join(list(vars_metadata['var_short_name']))
-reference_list = list(dataset_metadata['dataset_references'])
+Description = dataset_metadata.iloc[0]["dataset_description"]
+Climatology = "NULL"
+Variables = ", ".join(list(vars_metadata["var_short_name"]))
+reference_list = list(dataset_metadata["dataset_references"])
 #
 # #
 # #
@@ -42,25 +45,37 @@ DB_list = [DB] * len(vars_metadata)
 server_list = [server] * len(vars_metadata)
 Dataset_Name_list = [Dataset_Name] * len(vars_metadata)
 Table_Name_list = [tableName] * len(vars_metadata)
-short_name_list = list(vars_metadata['var_short_name'])
-long_name_list = list(vars_metadata['var_long_name'])
-unit_list = list(ip.NaNtoNone(vars_metadata['var_unit']))
+short_name_list = list(vars_metadata["var_short_name"])
+long_name_list = list(vars_metadata["var_long_name"])
+unit_list = list(ip.NaNtoNone(vars_metadata["var_unit"]))
 
-spatial_res_list = list('1') * len(vars_metadata) # irregular
-temporal_res_list = list('7') * len(vars_metadata) # irregular
+spatial_res_list = list("1") * len(vars_metadata)  # irregular
+temporal_res_list = list("7") * len(vars_metadata)  # irregular
 
-comment_list = list(ip.NaNtoNone(vars_metadata['var_comment']))
-Temporal_Coverage_Begin_list = [cF.findMinMaxDate(tableName,server)['minDate']]  * len(vars_metadata)
-Temporal_Coverage_End_list = [cF.findMinMaxDate(tableName,server)['maxDate']] * len(vars_metadata)
-Lat_Coverage_Begin_list = [cF.findSpatialBounds(tableName,server)['minLat']] * len(vars_metadata)
-Lat_Coverage_End_list = [cF.findSpatialBounds(tableName,server)['maxLat']] * len(vars_metadata)
-Lon_Coverage_Begin_list = [cF.findSpatialBounds(tableName,server)['minLon']] * len(vars_metadata)
-Lon_Coverage_End_list = [cF.findSpatialBounds(tableName,server)['maxLon']] * len(vars_metadata)
-Grid_Mapping_list = ['CRS']  * len(vars_metadata)
-Make_ID_list = ['1'] * len(vars_metadata)#Observation
-Sensor_ID_list = ['2'] * len(vars_metadata) # insitu
-Process_ID_list = ['2'] * len(vars_metadata) # Reprocessed
-Study_Domain_ID_list = ['6'] * len(vars_metadata) #biogeochem
+comment_list = list(ip.NaNtoNone(vars_metadata["var_comment"]))
+Temporal_Coverage_Begin_list = [cF.findMinMaxDate(tableName, server)["minDate"]] * len(
+    vars_metadata
+)
+Temporal_Coverage_End_list = [cF.findMinMaxDate(tableName, server)["maxDate"]] * len(
+    vars_metadata
+)
+Lat_Coverage_Begin_list = [cF.findSpatialBounds(tableName, server)["minLat"]] * len(
+    vars_metadata
+)
+Lat_Coverage_End_list = [cF.findSpatialBounds(tableName, server)["maxLat"]] * len(
+    vars_metadata
+)
+Lon_Coverage_Begin_list = [cF.findSpatialBounds(tableName, server)["minLon"]] * len(
+    vars_metadata
+)
+Lon_Coverage_End_list = [cF.findSpatialBounds(tableName, server)["maxLon"]] * len(
+    vars_metadata
+)
+Grid_Mapping_list = ["CRS"] * len(vars_metadata)
+Make_ID_list = ["1"] * len(vars_metadata)  # Observation
+Sensor_ID_list = ["2"] * len(vars_metadata)  # insitu
+Process_ID_list = ["2"] * len(vars_metadata)  # Reprocessed
+Study_Domain_ID_list = ["6"] * len(vars_metadata)  # biogeochem
 
 # print(DB_list, Dataset_Name_list, short_name_list, long_name_list, unit_list,temporal_res_list, spatial_res_list, Temporal_Coverage_Begin_list, Temporal_Coverage_End_list, Lat_Coverage_Begin_list, Lat_Coverage_End_list, Lon_Coverage_Begin_list, Lon_Coverage_End_list, Grid_Mapping_list,Make_ID_list, Sensor_ID_list, Process_ID_list, Study_Domain_ID_list, comment_list)
 # print(len(DB_list),len(Dataset_Name_list),len(short_name_list),len(long_name_list),len(unit_list),len(temporal_res_list),len(spatial_res_list),len(Temporal_Coverage_Begin_list),len(Temporal_Coverage_End_list),len(Lat_Coverage_Begin_list),len(Lat_Coverage_End_list),len(Lon_Coverage_Begin_list),len(Lon_Coverage_End_list),len(Grid_Mapping_list),len(Make_ID_list),len(Sensor_ID_list),len(Process_ID_list),len(Study_Domain_ID_list),len(comment_list))

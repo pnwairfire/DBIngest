@@ -1,9 +1,12 @@
 import sys
-sys.path.append('../../config')
+
+sys.path.append("../../config")
 import config_vault as cfgv
-sys.path.append('../../lib')
+
+sys.path.append("../../lib")
 import dateLib as dl
-sys.path.append('../')
+
+sys.path.append("../")
 import dbCore as dc
 import os
 import netcdf as nc
@@ -17,21 +20,17 @@ import math
 import insertPrep as ip
 
 
-
-
 def bulkInsertLineage(tableName):
-    dataTitle = 'Lineage'
-    print('%s  Inserting Bulk %s into %s.' % (datetime.today(), dataTitle, tableName))
+    dataTitle = "Lineage"
+    print("%s  Inserting Bulk %s into %s." % (datetime.today(), dataTitle, tableName))
     try:
-        bulkPath = cfgv.rep_lineage_raw + 'lineages-2018-03-12.csv'
+        bulkPath = cfgv.rep_lineage_raw + "lineages-2018-03-12.csv"
         dc.bulkInsert(bulkPath, tableName)
     finally:
         pass
-    print('%s  Done' % datetime.today())
+    print("%s  Done" % datetime.today())
     return
 
 
-
-
-tableName = 'tblLineage'
+tableName = "tblLineage"
 bulkInsertLineage(tableName)

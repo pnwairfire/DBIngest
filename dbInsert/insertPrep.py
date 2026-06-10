@@ -1,80 +1,93 @@
-
 import numpy as np
 import pandas as pd
 import xarray as xr
+
 
 def convertYYYYMMDD(df, col):
     # df['time'] = pd.to_datetime(df['time'].astype(str), format='%Y-%m-%d')
     df[col] = pd.to_datetime(df[col].astype(str))
 
-    df[col] = df[col].dt.strftime('%Y-%m-%d %H:%M:%S')
+    df[col] = df[col].dt.strftime("%Y-%m-%d %H:%M:%S")
     return df
+
 
 def removeColumn(cols, df):
     for col in cols:
         df.drop(col, axis=1, inplace=True)
     return df
 
+
 def removeDuplicates(df):
-    df = df.drop_duplicates(keep='first')
+    df = df.drop_duplicates(keep="first")
     return df
 
+
 def addIDcol(df):
-    df['ID'] = None
+    df["ID"] = None
     return df
+
 
 def removeMissings(cols, df):
     for col in cols:
-        df[col].replace('', np.nan, inplace=True)
+        df[col].replace("", np.nan, inplace=True)
         df.dropna(subset=[col], inplace=True)
     return df
 
-def replaceMissings(missing_val,df):
+
+def replaceMissings(missing_val, df):
     for col in df.columns:
-        df[col].replace(missing_val,'',inplace=True)
+        df[col].replace(missing_val, "", inplace=True)
     return df
 
+
 def NAtoNone(df):
-    df.replace(r'\s+', np.nan, regex=True, inplace=True)
+    df.replace(r"\s+", np.nan, regex=True, inplace=True)
     return df
+
 
 def removeLeadingWhiteSpace(df):
     df.columns = df.columns.str.strip()
     return df
 
+
 def renameCol(df, oldColName, newColName):
-    df.rename(columns={oldColName: newColName},inplace=True)
+    df.rename(columns={oldColName: newColName}, inplace=True)
     return df
 
-def reorderCol(df,ColList):
+
+def reorderCol(df, ColList):
     df = df[ColList]
     return df
 
+
 def NaNtoNone(df):
-    df = df.replace(np.nan, '', regex=True)
+    df = df.replace(np.nan, "", regex=True)
     return df
+
 
 def colDatatypes(df):
     try:
-        df['time']=pd.to_datetime(df['time']).dt.strftime('%Y-%m-%d %H:%M:%S')
-        df['lat'] = df['lat'].astype(float)
-        df['lon'] = df['lon'].astype(float)
-        df['depth'] = df['depth'].astype(float)
+        df["time"] = pd.to_datetime(df["time"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+        df["lat"] = df["lat"].astype(float)
+        df["lon"] = df["lon"].astype(float)
+        df["depth"] = df["depth"].astype(float)
         return df
     except:
-        df['time']=pd.to_datetime(df['time']).dt.strftime('%Y-%m-%d %H:%M:%S')
-        df['lat'] = df['lat'].astype(float)
-        df['lon'] = df['lon'].astype(float)
+        df["time"] = pd.to_datetime(df["time"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+        df["lat"] = df["lat"].astype(float)
+        df["lon"] = df["lon"].astype(float)
         return df
 
-def convertcolDatatype(df,ColList):
+
+def convertcolDatatype(df, ColList):
     df[ColList] = df[ColList].apply(pd.to_numeric)
     return df
+
 
 def mapTo180180(export_path, lonName):
     df = pd.read_csv(export_path)
     df.ix[df[lonName] > 180, lonName] = df.ix[df[lonName] > 180, lonName] - 360
-    df.to_csv(export_path, index = False)
+    df.to_csv(export_path, index=False)
     return
 
 
@@ -84,22 +97,32 @@ def sortByLatLon(df, export_path, lonName, latName):
     df.to_csv(export_path, index=False)
     return
 
+
 def sortByTimeLatLon(df, export_path, timeName, latName, lonName):
     df = pd.read_csv(export_path)
-    df.sort_values([timeName, latName, lonName], ascending=[True, True, True], inplace=True)
+    df.sort_values(
+        [timeName, latName, lonName], ascending=[True, True, True], inplace=True
+    )
     df.to_csv(export_path, index=False)
     return
 
+
 def sortByDepthLatLon(df, export_path, lonName, latName, depthName):
     df = pd.read_csv(export_path)
-    df.sort_values([depthName, latName, lonName], ascending=[True, True, True], inplace=True)
+    df.sort_values(
+        [depthName, latName, lonName], ascending=[True, True, True], inplace=True
+    )
     df.to_csv(export_path, index=False)
     return
 
 
 def sortByTimeLatLonDepth(df, export_path, timeName, latName, lonName, depthName):
     df = pd.read_csv(export_path)
-    df.sort_values([timeName, latName, lonName, depthName], ascending=[True, True, True, True], inplace=True)
+    df.sort_values(
+        [timeName, latName, lonName, depthName],
+        ascending=[True, True, True, True],
+        inplace=True,
+    )
     df.to_csv(export_path, index=False)
     return
 
@@ -110,7 +133,7 @@ def arrangeColumns(cols, df):
     return df
 
 
-def netcdf_2_dataframe(netcdf_file,usecols = None):
+def netcdf_2_dataframe(netcdf_file, usecols=None):
     xdf = xr.open_dataset(netcdf_file)
     if usecols != None:
         xdf = xdf[usecols]
@@ -118,11 +141,14 @@ def netcdf_2_dataframe(netcdf_file,usecols = None):
     df.reset_index(inplace=True)
     return df, xdf
 
+
 def sortByDepthLatLon_AddClim(df, export_path, lonName, latName, depthName):
     df = pd.read_csv(export_path)
-    df.sort_values([depthName, latName, lonName], ascending=[True, True, True], inplace=True)
+    df.sort_values(
+        [depthName, latName, lonName], ascending=[True, True, True], inplace=True
+    )
     ## adding month and year columns (could be useful to compute climatology)
-    df['month'] = pd.DatetimeIndex(df['time_counter']).month
-    df['year'] = pd.DatetimeIndex(df['time_counter']).year
+    df["month"] = pd.DatetimeIndex(df["time_counter"]).month
+    df["year"] = pd.DatetimeIndex(df["time_counter"]).year
     df.to_csv(export_path, index=False)
     return

@@ -1,7 +1,6 @@
-
-
 import sys
-sys.path.append('../')
+
+sys.path.append("../")
 import insertFunctions as iF
 import insertPrep as ip
 import config_vault as cfgv
@@ -12,10 +11,10 @@ import os.path
 
 ############################
 ########### OPTS ###########
-tableName = 'tblModis_PAR'
+tableName = "tblModis_PAR"
 rawFilePath = cfgv.rep_MODIS_PAR_8day_raw
-filelist = glob.glob(rawFilePath + '*.nc')
-server = 'Rainier'
+filelist = glob.glob(rawFilePath + "*.nc")
+server = "Rainier"
 
 # exportBase = cfgv.opedia_proj + 'db/dbInsert/export/'
 # prefix = tableName
@@ -23,30 +22,31 @@ server = 'Rainier'
 # ############################
 # ############################
 
-usecols = ['par']
-
+usecols = ["par"]
 
 
 def makeMODIS_PAR(rawFilePath, rawFileName, tableName):
     path = rawFilePath + rawFileName
     prefix = tableName
-    exportBase = cfgv.opedia_proj + 'db/dbInsert/export/'
-    export_path = '%s%s.csv' % (exportBase, prefix)
-    df, xdf = ip.netcdf_2_dataframe(path, usecols = usecols)
-    df['time'] = pd.to_datetime(os.path.basename(rawFileName).split('_')[2].split('.')[0],format = '%Y%j')
+    exportBase = cfgv.opedia_proj + "db/dbInsert/export/"
+    export_path = "%s%s.csv" % (exportBase, prefix)
+    df, xdf = ip.netcdf_2_dataframe(path, usecols=usecols)
+    df["time"] = pd.to_datetime(
+        os.path.basename(rawFileName).split("_")[2].split(".")[0], format="%Y%j"
+    )
     # df['time'] = pd.to_datetime(xdf.attrs['time_coverage_start']).strftime('%Y-%m-%d %H:%M:%S')
-    ip.renameCol(df,'latitude', 'lat')
-    ip.renameCol(df,'longitude', 'lon')
-    ip.renameCol(df,'par', 'PAR')
+    ip.renameCol(df, "latitude", "lat")
+    ip.renameCol(df, "longitude", "lon")
+    ip.renameCol(df, "par", "PAR")
 
-    df = ip.removeMissings(['time','lat', 'lon'], df)
+    df = ip.removeMissings(["time", "lat", "lon"], df)
     df = ip.NaNtoNone(df)
     df = ip.colDatatypes(df)
     df = ip.removeDuplicates(df)
-    df = ip.reorderCol(df, ['time','lat','lon', 'PAR'])
+    df = ip.reorderCol(df, ["time", "lat", "lon", "PAR"])
     df.to_csv(export_path, index=False)
-    ip.sortByTimeLatLon(df, export_path, 'time', 'lat', 'lon')
-    print('export path: ' ,export_path)
+    ip.sortByTimeLatLon(df, export_path, "time", "lat", "lon")
+    print("export path: ", export_path)
     return export_path
 
 
@@ -56,4 +56,4 @@ def makeMODIS_PAR(rawFilePath, rawFileName, tableName):
 for rawFileName in filelist:
     print(os.path.basename(rawFileName))
     export_path = makeMODIS_PAR(rawFilePath, os.path.basename(rawFileName), tableName)
-    iF.toSQLbcp(export_path, tableName,server)
+    iF.toSQLbcp(export_path, tableName, server)

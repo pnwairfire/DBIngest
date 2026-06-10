@@ -1,9 +1,12 @@
 import sys
-sys.path.append('../../config')
+
+sys.path.append("../../config")
 import config_vault as cfgv
-sys.path.append('../../lib')
+
+sys.path.append("../../lib")
 import dateLib as dl
-sys.path.append('../')
+
+sys.path.append("../")
 import dbCore as dc
 import os
 import netcdf as nc
@@ -17,22 +20,19 @@ import math
 import insertPrep as ip
 
 
-
-
 def bulkInsertSeaFlowCruises():
-    dataTitle = 'SeaFlow_Cruises'
-    print('%s  Inserting Bulk %s into %s.' % (datetime.today(), dataTitle, tableName))
+    dataTitle = "SeaFlow_Cruises"
+    print("%s  Inserting Bulk %s into %s." % (datetime.today(), dataTitle, tableName))
     try:
-        bulkPath = ''
-        bulkPath = cfgv.seaflow_raw + 'SeaFlow_instrument_log.txt'
-        #print('\t %s  Bulk %s %7.7d ready.' % (datetime.today(), dataTitle, itnum))
-        dc.bulkInsert(bulkPath, tableName, '\t')
+        bulkPath = ""
+        bulkPath = cfgv.seaflow_raw + "SeaFlow_instrument_log.txt"
+        # print('\t %s  Bulk %s %7.7d ready.' % (datetime.today(), dataTitle, itnum))
+        dc.bulkInsert(bulkPath, tableName, "\t")
     finally:
-        if bulkPath != '':
-            print('File inserted: ' + bulkPath)
-            #os.remove(bulkPath)    
+        if bulkPath != "":
+            print("File inserted: " + bulkPath)
+            # os.remove(bulkPath)
     return
-
 
 
 ######### README ########
@@ -41,5 +41,5 @@ def bulkInsertSeaFlowCruises():
 # then run bulkInsertSeaFlowCruises() to insert the text file to Database
 #########################
 
-tableName = 'tblSeaFlow_Cruises'
+tableName = "tblSeaFlow_Cruises"
 bulkInsertSeaFlowCruises()

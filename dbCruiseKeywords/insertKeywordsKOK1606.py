@@ -1,22 +1,23 @@
 import sys
 import pycmap
-sys.path.append('../')
+
+sys.path.append("../")
 import insertFunctions as iF
 import config_vault as cfgv
 import pandas as pd
-sys.path.append('../dbCatalog/')
+
+sys.path.append("../dbCatalog/")
 import catalogFunctions as cF
 
 """-----------------------------"""
 """KOK1606_GRAD1 CRUISE KEYWORDS"""
 """-----------------------------"""
 
-cruise_name = 'KOK1606'
-server = 'Rainier'
+cruise_name = "KOK1606"
+server = "Rainier"
 rawFilePath = cfgv.rep_cruise_keywords_raw
-rawFileName = 'KOK1606.xlsx'
-keyword_col = 'cruise_keywords'
-
+rawFileName = "KOK1606.xlsx"
+keyword_col = "cruise_keywords"
 
 
 ############################
@@ -49,8 +50,8 @@ df = cF.addDFtoKeywordDF(df, short_name_df)
 # df = cF.addDFtoKeywordDF(df, long_name_df)
 
 df = cF.removeDuplicates(df)
-df = cF.stripWhitespace(df,keyword_col)
+df = cF.stripWhitespace(df, keyword_col)
 df = cF.removeAnyRedundantWord(df)
 
 """ INSERTS INTO tblCruise_Keywords"""
-cF.insertCruiseKeywords(ID,df,server)
+cF.insertCruiseKeywords(ID, df, server)
