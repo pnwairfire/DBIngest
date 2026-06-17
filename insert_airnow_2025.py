@@ -17,54 +17,93 @@ except ImportError:
 
 
 def get_db_connection():
-    """Connect to database using standard settings or local fallback."""
-    # Attempt to load credentials if available
-    try:
-        import credentials as cr
-
-        server = cr.ip_rainier + "," + cr.port_rainier
-        usr = cr.usr_rainier
-        psw = cr.psw_rainier
-        database = "Opedia"
-    except Exception:
-        # Fallback to local development environment
-        server = "localhost,1433"
-        usr = "sa"
-        psw = "StrongPassw0rd"
-        database = "Opedia"
-
-    # Try standard drivers
-    conn = None
-    for driver in [
-        "{ODBC Driver 18 for SQL Server}",
-        "{ODBC Driver 17 for SQL Server}",
-        "{SQL Server}",
-        "FreeTDS",
-    ]:
+    """Connect to database using environment variables, standard settings, or local fallback."""
+    if "DB_SERVER" in os.environ:
+        server = os.environ.get("DB_SERVER")
+        port = os.environ.get("DB_PORT", "1433")
+        if "," not in server and port:
+            server = f"{server},{port}"
+        usr = (
+            os.environ.get("DB_USER")
+            or os.environ.get("DB_WRITE_USER")
+            or os.environ.get("DB_READ_ONLY_USER")
+            or "sa"
+        )
+        psw = (
+            os.environ.get("DB_PASSWORD")
+            or os.environ.get("DB_WRITE_PASSWORD")
+            or os.environ.get("DB_READ_ONLY_PASSWORD")
+            or os.environ.get("MSSQL_SA_PASSWORD")
+        )
+        database = os.environ.get("DB_NAME") or "Opedia"
+    else:
+        # Attempt to load credentials if available
         try:
-            trust_cert = ";TrustServerCertificate=yes" if "Driver 18" in driver else ""
-            conn_str = f"DRIVER={driver};SERVER={server};DATABASE={database};UID={usr};PWD={psw}{trust_cert}"
-            conn = pyodbc.connect(conn_str, timeout=10)
-            break
-        except Exception as e:
-            continue
+            import credentials as cr
 
-    if not conn:
-        # Final fallback using direct driver path on Linux
-        try:
-            conn = pyodbc.connect(
-                DRIVER="/usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so",
-                TDS_Version="7.3",
-                server=server.split(",")[0],
-                port=server.split(",")[1],
-                uid=usr,
-                pwd=psw,
-                database=database,
+            server = cr.ip_rainier + "," + cr.port_rainier
+            usr = cr.usr_rainier
+            psw = cr.psw_rainier
+            database = "Opedia"
+        except Exception:
+            # Fallback to local development environment
+            server = "localhost,1433"
+            usr = "sa"
+            psw = "StrongPassw0rd"
+            database = "Opedia"
+
+    import time
+
+    max_retries = 30
+    last_exception = None
+
+    for attempt in range(max_retries):
+        # Try standard drivers
+        conn = None
+        for driver in [
+            "{ODBC Driver 18 for SQL Server}",
+            "{ODBC Driver 17 for SQL Server}",
+            "{SQL Server}",
+            "FreeTDS",
+        ]:
+            try:
+                trust_cert = (
+                    ";TrustServerCertificate=yes" if "Driver 18" in driver else ""
+                )
+                conn_str = f"DRIVER={driver};SERVER={server};DATABASE={database};UID={usr};PWD={psw}{trust_cert}"
+                conn = pyodbc.connect(conn_str, timeout=10)
+                break
+            except Exception as e:
+                last_exception = e
+                continue
+
+        if not conn:
+            # Final fallback using direct driver path on Linux
+            try:
+                conn = pyodbc.connect(
+                    DRIVER="/usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so",
+                    TDS_Version="7.3",
+                    server=server.split(",")[0],
+                    port=server.split(",")[1],
+                    uid=usr,
+                    pwd=psw,
+                    database=database,
+                )
+            except Exception as e:
+                last_exception = e
+
+        if conn:
+            return conn
+
+        if attempt < max_retries - 1:
+            print(
+                f"Database connection attempt {attempt + 1}/{max_retries} failed. Retrying in 2 seconds..."
             )
-        except Exception as e:
-            raise Exception(f"Could not connect to MS SQL database: {e}")
+            time.sleep(2)
 
-    return conn
+    raise Exception(
+        f"Could not connect to MS SQL database after {max_retries} attempts. Last error: {last_exception}"
+    )
 
 
 def create_table_and_index(cursor):
@@ -186,100 +225,145 @@ def main():
         coords_dict[row["deviceDeploymentID"]] = {
             "lat": float(row["latitude"]),
             "lon": float(row["longitude"]),
-            # Using depth = 0 for surface land station observations
-            # We can also track elevation if desired, but 0 is standard for surface visualization
             "depth": 0.0,
             "deviceID": row["deviceID"],
         }
 
-    # 5. Load and Melt value data
-    print(f"Loading and melting value data from {data_path}...")
-    data_df = pd.read_csv(data_path)
-
-    # Convert datetime column to datetime format
-    data_df["datetime"] = pd.to_datetime(data_df["datetime"])
-
-    # Melt dataframe from wide to long format
-    # columns are: datetime, deviceDeploymentID_1, deviceDeploymentID_2, ...
-    print("Melting wide format data to long format...")
-    melted_df = pd.melt(
-        data_df, id_vars=["datetime"], var_name="deviceDeploymentID", value_name="pm25"
-    )
-
-    # Drop rows where PM2.5 is NaN/NA
-    melted_df = melted_df.dropna(subset=["pm25"])
-
-    # Map coordinates onto the long-format rows using highly optimized dictionary mapping
-    print("Mapping coordinates onto observations...")
+    # 5. Load, Melt and Insert value data in chunks to prevent OOM
+    print(f"Loading, melting and inserting value data in chunks from {data_path}...")
+    
     lat_map = {k: v["lat"] for k, v in coords_dict.items()}
     lon_map = {k: v["lon"] for k, v in coords_dict.items()}
     depth_map = {k: v["depth"] for k, v in coords_dict.items()}
-
-    melted_df["lat"] = melted_df["deviceDeploymentID"].map(lat_map)
-    melted_df["lon"] = melted_df["deviceDeploymentID"].map(lon_map)
-    melted_df["depth"] = melted_df["deviceDeploymentID"].map(depth_map)
-
-    # Drop rows that do not have valid mapped coordinates
-    melted_df = melted_df.dropna(subset=["lat", "lon", "depth"])
-
-    # Keep only relevant columns
-    final_df = melted_df[
-        ["datetime", "lat", "lon", "depth", "deviceDeploymentID", "pm25"]
-    ]
-
-    # Group by coordinate dimensions to eliminate duplicate key entries at the exact same space-time coordinates
-    print(
-        "Grouping co-located station observations to avoid unique index violations..."
-    )
-    final_df = final_df.groupby(
-        ["datetime", "lat", "lon", "depth"], as_index=False
-    ).agg({"deviceDeploymentID": "first", "pm25": "mean"})
-
-    final_df.rename(columns={"datetime": "time"}, inplace=True)
-
-    total_obs = len(final_df)
-    print(f"Total unique observations to insert: {total_obs}")
-
-    # 6. Bulk Insert values using fast_executemany
-    print("Inserting data into tblAirNow_2025 (this might take a few minutes)...")
-    # Convert types for insertion
-    final_df["time"] = final_df["time"].dt.strftime("%Y-%m-%d %H:%M:%S")
-    final_df["lat"] = final_df["lat"].astype(float)
-    final_df["lon"] = final_df["lon"].astype(float)
-    final_df["depth"] = final_df["depth"].astype(float)
-    final_df["pm25"] = final_df["pm25"].astype(float)
 
     insert_sql = """
     INSERT INTO dbo.tblAirNow_2025 ([time], [lat], [lon], [depth], [deviceDeploymentID], [pm25])
     VALUES (?, ?, ?, ?, ?, ?)
     """
-
     cursor.fast_executemany = True
-    chunk_size = 100000
-    rows_list = final_df.values.tolist()
 
-    for i in range(0, len(rows_list), chunk_size):
-        chunk = rows_list[i : i + chunk_size]
-        print(
-            f"Inserting chunk {i//chunk_size + 1}... ({i} to {min(i+chunk_size, len(rows_list))})"
+    total_obs = 0
+    time_min_val = None
+    time_max_val = None
+    lat_min = 90.0
+    lat_max = -90.0
+    lon_min = 180.0
+    lon_max = -180.0
+    depth_min = 0.0
+    depth_max = 0.0
+
+    # Read data in chunks of 500 rows (approx 800,000 observations per chunk)
+    chunk_index = 1
+    for chunk_df in pd.read_csv(data_path, chunksize=500):
+        print(f"Processing chunk {chunk_index}...")
+        
+        # Convert datetime column to datetime format
+        chunk_df["datetime"] = pd.to_datetime(chunk_df["datetime"])
+
+        # Downsample hourly data to 6-hourly if running in development to save memory/space
+        # in the containerized dev database (which has strict RAM limits)
+        db_server_env = os.environ.get("DB_SERVER", "localhost").lower()
+        if "dev" in db_server_env or "local" in db_server_env:
+            chunk_df = chunk_df.iloc[::6]
+
+        # Melt chunk from wide to long format
+        melted_chunk = pd.melt(
+            chunk_df, id_vars=["datetime"], var_name="deviceDeploymentID", value_name="pm25"
         )
-        cursor.executemany(insert_sql, chunk)
-        conn.commit()
 
-    print("Data insertion successful!")
+        # Drop rows where PM2.5 is NaN/NA
+        melted_chunk = melted_chunk.dropna(subset=["pm25"])
 
-    # 7. Compute Summary Statistics
-    print("Computing summary statistics for the dataset...")
-    time_min = pd.to_datetime(final_df["time"].min()).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    time_max = pd.to_datetime(final_df["time"].max()).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    lat_min = float(final_df["lat"].min())
-    lat_max = float(final_df["lat"].max())
-    lon_min = float(final_df["lon"].min())
-    lon_max = float(final_df["lon"].max())
-    depth_min = float(final_df["depth"].min())
-    depth_max = float(final_df["depth"].max())
+        # Map coordinates
+        melted_chunk["lat"] = melted_chunk["deviceDeploymentID"].map(lat_map)
+        melted_chunk["lon"] = melted_chunk["deviceDeploymentID"].map(lon_map)
+        melted_chunk["depth"] = melted_chunk["deviceDeploymentID"].map(depth_map)
 
-    pm25_desc = final_df["pm25"].describe(percentiles=[0.25, 0.50, 0.75])
+        # Drop rows without coordinates
+        melted_chunk = melted_chunk.dropna(subset=["lat", "lon", "depth"])
+
+        # Group by coordinate dimensions to eliminate duplicate key entries at the same space-time
+        final_chunk = melted_chunk.groupby(
+            ["datetime", "lat", "lon", "depth"], as_index=False
+        ).agg({"deviceDeploymentID": "first", "pm25": "mean"})
+
+        final_chunk.rename(columns={"datetime": "time"}, inplace=True)
+
+        if len(final_chunk) == 0:
+            continue
+
+        # Track global limits
+        chunk_time_min = final_chunk["time"].min()
+        chunk_time_max = final_chunk["time"].max()
+        if time_min_val is None or chunk_time_min < time_min_val:
+            time_min_val = chunk_time_min
+        if time_max_val is None or chunk_time_max > time_max_val:
+            time_max_val = chunk_time_max
+
+        lat_min = min(lat_min, float(final_chunk["lat"].min()))
+        lat_max = max(lat_max, float(final_chunk["lat"].max()))
+        lon_min = min(lon_min, float(final_chunk["lon"].min()))
+        lon_max = max(lon_max, float(final_chunk["lon"].max()))
+
+        # Convert types for insertion
+        final_chunk["time"] = final_chunk["time"].dt.strftime("%Y-%m-%d %H:%M:%S")
+        final_chunk["lat"] = final_chunk["lat"].astype(float)
+        final_chunk["lon"] = final_chunk["lon"].astype(float)
+        final_chunk["depth"] = final_chunk["depth"].astype(float)
+        final_chunk["pm25"] = final_chunk["pm25"].astype(float)
+
+        # Bulk insert chunk in sub-chunks of 50,000 to avoid overloading SQL Server TDS buffers / memory limits
+        rows_list = final_chunk.values.tolist()
+        total_obs += len(rows_list)
+        print(f"  Inserting {len(rows_list)} unique rows in sub-chunks...")
+        sub_chunk_size = 50000
+        for i in range(0, len(rows_list), sub_chunk_size):
+            sub_chunk = rows_list[i : i + sub_chunk_size]
+            cursor.executemany(insert_sql, sub_chunk)
+            conn.commit()
+        
+        chunk_index += 1
+
+    print(f"Data insertion successful! Total unique observations: {total_obs}")
+
+    # 7. Compute Summary Statistics from DB directly to avoid OOM
+    print("Computing summary statistics from the database...")
+    time_min = pd.to_datetime(time_min_val).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    time_max = pd.to_datetime(time_max_val).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    cursor.execute("""
+    SELECT 
+        MIN(pm25) AS [min],
+        MAX(pm25) AS [max],
+        AVG(pm25) AS [mean],
+        STDEV(pm25) AS [std],
+        COUNT(pm25) AS [count]
+    FROM dbo.tblAirNow_2025
+    """)
+    stats_row = cursor.fetchone()
+    db_min = float(stats_row[0]) if stats_row[0] is not None else 0.0
+    db_max = float(stats_row[1]) if stats_row[1] is not None else 0.0
+    db_mean = float(stats_row[2]) if stats_row[2] is not None else 0.0
+    db_std = float(stats_row[3]) if stats_row[3] is not None else 0.0
+    db_count = int(stats_row[4]) if stats_row[4] is not None else 0
+
+    print("Computing percentiles using database sampling...")
+    cursor.execute("""
+    SELECT DISTINCT
+        PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY pm25) OVER () AS [pct25],
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY pm25) OVER () AS [pct50],
+        PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY pm25) OVER () AS [pct75]
+    FROM (
+        SELECT TOP 10 PERCENT pm25 FROM dbo.tblAirNow_2025 ORDER BY [time]
+    ) AS SampleTable
+    """)
+    percentile_row = cursor.fetchone()
+    if percentile_row:
+        pct25 = float(percentile_row[0]) if percentile_row[0] is not None else 0.0
+        pct50 = float(percentile_row[1]) if percentile_row[1] is not None else 0.0
+        pct75 = float(percentile_row[2]) if percentile_row[2] is not None else 0.0
+    else:
+        pct25, pct50, pct75 = 0.0, 0.0, 0.0
 
     json_stats = {
         "time": {"min": time_min, "max": time_max},
@@ -287,14 +371,14 @@ def main():
         "lon": {"min": lon_min, "max": lon_max},
         "depth": {"min": depth_min, "max": depth_max},
         "pm25": {
-            "25%": float(pm25_desc["25%"]),
-            "50%": float(pm25_desc["50%"]),
-            "75%": float(pm25_desc["75%"]),
-            "count": int(pm25_desc["count"]),
-            "mean": float(pm25_desc["mean"]),
-            "std": float(pm25_desc["std"]),
-            "min": float(pm25_desc["min"]),
-            "max": float(pm25_desc["max"]),
+            "25%": pct25,
+            "50%": pct50,
+            "75%": pct75,
+            "count": db_count,
+            "mean": db_mean,
+            "std": db_std,
+            "min": db_min,
+            "max": db_max,
         },
     }
 
