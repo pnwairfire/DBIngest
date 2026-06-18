@@ -20,25 +20,33 @@ def dbConnect(
     port=None,
 ):
     if usr is None:
-        if server == "Rainier":
-            usr = cr.usr_rainier
-        else:
-            usr = cr.usr_beast
+        usr = os.environ.get("MSSQL_SA_USER") or os.environ.get("DB_READ_ONLY_USER") or os.environ.get("DB_USER")
+        if usr is None:
+            if server == "Rainier":
+                usr = cr.usr_rainier
+            else:
+                usr = cr.usr_beast
     if psw is None:
-        if server == "Rainier":
-            psw = cr.psw_rainier
-        else:
-            psw = cr.psw_beast
+        psw = os.environ.get("MSSQL_SA_PASSWORD") or os.environ.get("DB_READ_ONLY_PASSWORD") or os.environ.get("DB_PASSWORD")
+        if psw is None:
+            if server == "Rainier":
+                psw = cr.psw_rainier
+            else:
+                psw = cr.psw_beast
     if ip is None:
-        if server == "Rainier":
-            ip = cr.ip_rainier
-        else:
-            ip = cr.ip_beast
+        ip = os.environ.get("DB_SERVER") or os.environ.get("DB_HOST")
+        if ip is None:
+            if server == "Rainier":
+                ip = cr.ip_rainier
+            else:
+                ip = cr.ip_beast
     if port is None:
-        if server == "Rainier":
-            port = cr.port_rainier
-        else:
-            port = cr.port_beast
+        port = os.environ.get("DB_PORT")
+        if port is None:
+            if server == "Rainier":
+                port = cr.port_rainier
+            else:
+                port = cr.port_beast
 
     server_address = ip + "," + port
 
@@ -65,14 +73,26 @@ def dbConnect(
             + psw
         )
     elif platform.system().lower().find("linux") != -1:
-        conn = pyodbc.connect(
-            DRIVER="/usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so",
-            TDS_Version=TDS_Version,
-            server=ip,
-            port=port,
-            uid=usr,
-            pwd=psw,
-        )
+        drivers = pyodbc.drivers()
+        driver = None
+        for d in ["ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server", "SQL Server"]:
+            if d in drivers:
+                driver = f"{{{d}}}"
+                break
+        
+        if driver:
+            trust_cert = ";TrustServerCertificate=yes" if "Driver 18" in driver else ""
+            conn_str = f"DRIVER={driver};SERVER={server_address};DATABASE={db};UID={usr};PWD={psw};Timeout=10{trust_cert}"
+            conn = pyodbc.connect(conn_str)
+        else:
+            conn = pyodbc.connect(
+                DRIVER="/usr/lib/x86_64-linux-gnu/odbc/libtdsodbc.so",
+                TDS_Version=TDS_Version,
+                server=ip,
+                port=port,
+                uid=usr,
+                pwd=psw,
+            )
 
     return conn
 
