@@ -1,0 +1,29 @@
+[project]
+name = "cmap-db-ingest"
+version = "0.2.0"
+description = "CMAP database initialization and multi-year AirNow ingestion utilities"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pyarrow>=16.0",
+    "pyodbc>=5.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "ty>=0.0.1a1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ty.environment]
+python-version = "3.11"

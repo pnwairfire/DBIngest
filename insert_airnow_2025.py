@@ -57,6 +57,7 @@ def get_db_connection():
     max_retries = 30
     last_exception = None
 
+    tls_verify = os.environ.get("DB_TLS_VERIFY", "true").lower() != "false"
     for attempt in range(max_retries):
         # Try standard drivers
         conn = None
@@ -67,10 +68,12 @@ def get_db_connection():
             "FreeTDS",
         ]:
             try:
-                trust_cert = (
-                    ";TrustServerCertificate=yes" if "Driver 18" in driver else ""
+                tls_opts = (
+                    ";Encrypt=yes;TrustServerCertificate=no"
+                    if tls_verify
+                    else ";Encrypt=yes;TrustServerCertificate=yes"
                 )
-                conn_str = f"DRIVER={driver};SERVER={server};DATABASE={database};UID={usr};PWD={psw}{trust_cert}"
+                conn_str = f"DRIVER={driver};SERVER={server};DATABASE={database};UID={usr};PWD={psw}{tls_opts}"
                 conn = pyodbc.connect(conn_str, timeout=10)
                 break
             except Exception as e:
