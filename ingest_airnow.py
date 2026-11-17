@@ -92,6 +92,49 @@ def ensure_table(cursor: pyodbc.Cursor, table_name: str, truncate: bool = False)
     cursor.commit()
 
 
+def discover_year_files_s3(bucket: str, prefix: str, years: list[int] | None) -> list[tuple[int, Path, Path]]:
+    """Download AirNow data/meta files from S3 to /tmp/airnow_s3 and return (year, data_path, meta_path)."""
+    import boto3
+
+    s3 = boto3.client("s3")
+    clean_prefix = prefix.strip("/")
+    paginator = s3.get_paginator("list_objects_v2")
+    keys: dict[str, str] = {}
+    for page in paginator.paginate(Bucket=bucket, Prefix=clean_prefix):
+        for obj in page.get("Contents", []):
+            key = obj["Key"]
+            keys[Path(key).name] = key
+
+    year_re = re.compile(r"airnow_data_(\d{4})\.(parquet|csv)$")
+    matched: dict[int, tuple[str, str]] = {}
+    for name in sorted(keys):
+        m = year_re.match(name)
+        if not m:
+            continue
+        yr = int(m.group(1))
+        if years and yr not in years:
+            continue
+        ext = m.group(2)
+        meta_name = f"airnow_meta_{yr}.parquet" if f"airnow_meta_{yr}.parquet" in keys else f"airnow_meta_{yr}.csv"
+        if meta_name not in keys:
+            continue
+        if yr not in matched or ext == "parquet":
+            matched[yr] = (name, meta_name)
+
+    cache_dir = Path("/tmp/airnow_s3")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    result: list[tuple[int, Path, Path]] = []
+    for yr in sorted(matched):
+        data_name, meta_name = matched[yr]
+        local_data = cache_dir / data_name
+        local_meta = cache_dir / meta_name
+        print(f"Downloading s3://{bucket}/{keys[data_name]} and {keys[meta_name]}...")
+        s3.download_file(bucket, keys[data_name], str(local_data))
+        s3.download_file(bucket, keys[meta_name], str(local_meta))
+        result.append((yr, local_data, local_meta))
+    return result
+
+
 def discover_year_files(data_dirs: list[Path], years: list[int] | None) -> list[tuple[int, Path, Path]]:
     """Find (year, data_path, meta_path) tuples preferring .parquet over .csv."""
     found: dict[int, tuple[Path, Path]] = {}
@@ -316,12 +359,17 @@ def main() -> int:
     parser.add_argument("--years", nargs="*", type=int, default=None)
     parser.add_argument("--truncate", action="store_true")
     parser.add_argument("--max-db-mb", type=float, default=8500.0)
+    parser.add_argument("--s3-bucket", default=os.environ.get("INGEST_S3_BUCKET", ""))
+    parser.add_argument("--s3-prefix", default=os.environ.get("INGEST_S3_PREFIX", "airnow"))
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
-    year_files = discover_year_files(
-        [repo_root / "data", repo_root / "DB" / "data"], args.years
-    )
+    if args.s3_bucket:
+        year_files = discover_year_files_s3(args.s3_bucket, args.s3_prefix, args.years)
+    else:
+        year_files = discover_year_files(
+            [repo_root / "data", repo_root / "DB" / "data"], args.years
+        )
     if not year_files:
         print("No AirNow data files found.", file=sys.stderr)
         return 1

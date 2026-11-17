@@ -20,12 +20,10 @@ ENV PYTHONUNBUFFERED=1
 COPY DBIngest/pyproject.toml ./
 RUN uv sync --no-dev
 
-# Copy source code, schema init scripts, and data files
+# Copy source code and schema init scripts (datasets are streamed from S3 at runtime)
 COPY DBIngest /app/DBIngest
 COPY DB/mssql/db_init.sql /app/DB/mssql/db_init.sql
 COPY DB/mssql/build /app/DB/mssql/build
-COPY DB/data /app/DB/data
-COPY data /app/data
 
 RUN chown -R appuser:appuser /app
 USER appuser
