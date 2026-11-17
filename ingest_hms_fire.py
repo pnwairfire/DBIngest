@@ -263,6 +263,10 @@ def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
         )
 
     cursor.execute(
+        "DELETE FROM tblKeywords WHERE var_ID IN (SELECT ID FROM tblVariables WHERE Dataset_ID = ? AND Short_Name = 'frp')",
+        (dataset_id,),
+    )
+    cursor.execute(
         "DELETE FROM tblVariables WHERE Dataset_ID = ? AND Short_Name = 'frp'", (dataset_id,)
     )
     cursor.execute(
