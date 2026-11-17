@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y ca-certificates curl gnupg unixodbc-dev
     && useradd --create-home --shell /bin/bash appuser
 
 WORKDIR /app/DBIngest
+ENV PYTHONUNBUFFERED=1
 
 # Copy pyproject.toml and install runtime dependencies with uv
 COPY DBIngest/pyproject.toml ./
@@ -29,4 +30,4 @@ COPY data /app/data
 RUN chown -R appuser:appuser /app
 USER appuser
 
-ENTRYPOINT ["uv", "run", "--no-dev", "python", "ingest_airnow.py"]
+CMD ["uv", "run", "--no-dev", "--offline", "python", "ingest_airnow.py"]

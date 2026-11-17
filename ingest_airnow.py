@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 import pyodbc
 
 DEFAULT_TABLE_NAME = "tblAirNow"
@@ -160,7 +161,8 @@ def ingest_year(
 
     total_inserted = 0
     if data_path.suffix == ".parquet":
-        chunks = [ _read_frame(data_path) ]
+        pf = pq.ParquetFile(data_path)
+        chunks = (batch.to_pandas() for batch in pf.iter_batches(batch_size=chunk_rows))
     else:
         chunks = pd.read_csv(data_path, chunksize=chunk_rows)
 
@@ -295,6 +297,15 @@ def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
         "INSERT INTO tblDataset_Stats (Dataset_ID, JSON_stats) VALUES (?, ?)",
         (dataset_id, stats_json),
     )
+
+    cursor.execute(
+        "SELECT ID FROM tblVariables WHERE Dataset_ID = ? AND Short_Name = 'pm25'", (dataset_id,)
+    )
+    var_id = int(cursor.fetchone()[0])
+    cursor.execute("DELETE FROM tblKeywords WHERE var_ID = ?", (var_id,))
+    for kw in ["PM2.5", "air quality", "smoke", "wildfire", "aerosol", "particulate matter", "AirNow", "EPA"]:
+        cursor.execute("INSERT INTO tblKeywords (var_ID, keywords) VALUES (?, ?)", (var_id, kw))
+
     cursor.commit()
     print(f"Registered Dataset_ID={dataset_id} ({table_name}) with {count:,} total rows.")
 

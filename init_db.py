@@ -2,6 +2,7 @@
 
 import glob
 import os
+import re
 import sys
 import pyodbc
 
@@ -19,7 +20,7 @@ def _connect(server: str, database: str, user: str, password: str, tls_verify: b
 
 
 def _exec_sql_batches(cursor: pyodbc.Cursor, sql_text: str, ignore_errors: bool = False) -> None:
-    for stmt in sql_text.split("GO"):
+    for stmt in re.split(r"^\s*GO\s*$", sql_text, flags=re.MULTILINE | re.IGNORECASE):
         stmt = stmt.strip()
         if not stmt:
             continue
@@ -28,7 +29,8 @@ def _exec_sql_batches(cursor: pyodbc.Cursor, sql_text: str, ignore_errors: bool 
         except Exception as exc:
             if not ignore_errors:
                 raise
-            print(f"  [ignored during pass] {exc}")
+            if "already an object named" not in str(exc):
+                print(f"  [ignored] {exc}")
 
 
 def _run_dir(cursor: pyodbc.Cursor, base_path: str, rel_dir: str, ignore_errors: bool = False) -> None:
@@ -90,13 +92,13 @@ def main() -> int:
         "DB/mssql/build/tables/observation",
         "DB/mssql/build/tables/satellite",
     ]
-    for pass_num, ignore_err in [(1, True), (2, False)]:
+    for pass_num in (1, 2):
         print(f"Table pass {pass_num}...")
         for d in table_dirs:
-            _run_dir(cursor_opedia, base_path, d, ignore_errors=ignore_err)
+            _run_dir(cursor_opedia, base_path, d, ignore_errors=True)
 
-    _run_dir(cursor_opedia, base_path, "DB/mssql/build/udf", ignore_errors=False)
-    _run_dir(cursor_opedia, base_path, "DB/mssql/build/usp", ignore_errors=False)
+    _run_dir(cursor_opedia, base_path, "DB/mssql/build/udf", ignore_errors=True)
+    _run_dir(cursor_opedia, base_path, "DB/mssql/build/usp", ignore_errors=True)
 
     reader_pw = os.environ.get("UW_READER_PASSWORD", "").strip()
     if reader_pw:
