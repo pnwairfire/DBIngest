@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -92,7 +91,9 @@ def ensure_table(cursor: pyodbc.Cursor, table_name: str, truncate: bool = False)
     cursor.commit()
 
 
-def discover_year_files_s3(bucket: str, prefix: str, years: list[int] | None) -> list[tuple[int, Path, Path]]:
+def discover_year_files_s3(
+    bucket: str, prefix: str, years: list[int] | None
+) -> list[tuple[int, Path, Path]]:
     """Download AirNow data/meta files from S3 to /tmp/airnow_s3 and return (year, data_path, meta_path)."""
     import boto3
 
@@ -115,7 +116,11 @@ def discover_year_files_s3(bucket: str, prefix: str, years: list[int] | None) ->
         if years and yr not in years:
             continue
         ext = m.group(2)
-        meta_name = f"airnow_meta_{yr}.parquet" if f"airnow_meta_{yr}.parquet" in keys else f"airnow_meta_{yr}.csv"
+        meta_name = (
+            f"airnow_meta_{yr}.parquet"
+            if f"airnow_meta_{yr}.parquet" in keys
+            else f"airnow_meta_{yr}.csv"
+        )
         if meta_name not in keys:
             continue
         if yr not in matched or ext == "parquet":
@@ -135,7 +140,9 @@ def discover_year_files_s3(bucket: str, prefix: str, years: list[int] | None) ->
     return result
 
 
-def discover_year_files(data_dirs: list[Path], years: list[int] | None) -> list[tuple[int, Path, Path]]:
+def discover_year_files(
+    data_dirs: list[Path], years: list[int] | None
+) -> list[tuple[int, Path, Path]]:
     """Find (year, data_path, meta_path) tuples preferring .parquet over .csv."""
     found: dict[int, tuple[Path, Path]] = {}
     year_re = re.compile(r"airnow_data_(\d{4})\.(parquet|csv)$")
@@ -239,6 +246,7 @@ def ingest_year(
                 melted["depth"].astype(float),
                 melted["deviceDeploymentID"].astype(str),
                 melted["pm25"].astype(float),
+                strict=True,
             )
         )
         for i in range(0, len(records), 10000):
@@ -292,7 +300,8 @@ def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
         dataset_id = ds_row[0]
     else:
         cursor.execute("SELECT ISNULL(MAX(ID), 0) + 1 FROM tblDatasets")
-        dataset_id = int(cursor.fetchone()[0])
+        max_row = cursor.fetchone()
+        dataset_id = int(max_row[0]) if max_row and max_row[0] is not None else 1
         cursor.execute(
             """
             INSERT INTO tblDatasets (
@@ -348,10 +357,36 @@ def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
     cursor.execute(
         "SELECT ID FROM tblVariables WHERE Dataset_ID = ? AND Short_Name = 'pm25'", (dataset_id,)
     )
-    var_id = int(cursor.fetchone()[0])
+    var_row = cursor.fetchone()
+    if var_row is None:
+        raise RuntimeError(f"Failed to retrieve tblVariables.ID for Dataset_ID={dataset_id}")
+    var_id = int(var_row[0])
     cursor.execute("DELETE FROM tblKeywords WHERE var_ID = ?", (var_id,))
-    for kw in ["PM2.5", "air quality", "smoke", "wildfire", "aerosol", "particulate matter", "AirNow", "EPA"]:
+    for kw in [
+        "PM2.5",
+        "air quality",
+        "smoke",
+        "wildfire",
+        "aerosol",
+        "particulate matter",
+        "AirNow",
+        "EPA",
+    ]:
         cursor.execute("INSERT INTO tblKeywords (var_ID, keywords) VALUES (?, ?)", (var_id, kw))
+
+    cursor.execute(
+        "SELECT TOP 1 Region_ID FROM tblRegions "
+        "WHERE Region_Name LIKE '%North America%' OR Region_Name LIKE '%Global%' "
+        "ORDER BY CASE WHEN Region_Name LIKE '%North America%' THEN 0 ELSE 1 END"
+    )
+    reg_row = cursor.fetchone()
+    if reg_row is not None:
+        region_id = int(reg_row[0])
+        cursor.execute("DELETE FROM tblDataset_Regions WHERE Dataset_ID = ?", (dataset_id,))
+        cursor.execute(
+            "INSERT INTO tblDataset_Regions (Dataset_ID, Region_ID) VALUES (?, ?)",
+            (dataset_id, region_id),
+        )
 
     cursor.commit()
     print(f"Registered Dataset_ID={dataset_id} ({table_name}) with {count:,} total rows.")
@@ -384,7 +419,9 @@ def main() -> int:
 
     for year, data_path, meta_path in year_files:
         size_mb = get_database_size_mb(cursor)
-        print(f"Current DB size: {size_mb:.1f} MB (guard={args.max_db_mb:.1f} MB, Express cap={EXPRESS_LIMIT_MB:.0f} MB)")
+        print(
+            f"Current DB size: {size_mb:.1f} MB (guard={args.max_db_mb:.1f} MB, Express cap={EXPRESS_LIMIT_MB:.0f} MB)"
+        )
         if size_mb >= args.max_db_mb:
             print(f"Stopping before year {year}: DB size {size_mb:.1f} MB reached guard limit.")
             break

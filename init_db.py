@@ -4,10 +4,13 @@ import glob
 import os
 import re
 import sys
+
 import pyodbc
 
 
-def _connect(server: str, database: str, user: str, password: str, tls_verify: bool) -> pyodbc.Connection:
+def _connect(
+    server: str, database: str, user: str, password: str, tls_verify: bool
+) -> pyodbc.Connection:
     trust_cert = "no" if tls_verify else "yes"
     conn_str = (
         f"DRIVER={{ODBC Driver 18 for SQL Server}};"
@@ -33,16 +36,20 @@ def _exec_sql_batches(cursor: pyodbc.Cursor, sql_text: str, ignore_errors: bool 
                 print(f"  [ignored] {exc}")
 
 
-def _run_dir(cursor: pyodbc.Cursor, base_path: str, rel_dir: str, ignore_errors: bool = False) -> None:
+def _run_dir(
+    cursor: pyodbc.Cursor, base_path: str, rel_dir: str, ignore_errors: bool = False
+) -> None:
     directory = os.path.join(base_path, rel_dir)
     files = sorted(glob.glob(os.path.join(directory, "**", "*.sql"), recursive=True))
     print(f"Running {len(files)} scripts in {rel_dir}...")
     for file_path in files:
-        with open(file_path, "r", encoding="utf-8-sig") as f:
+        with open(file_path, encoding="utf-8-sig") as f:
             _exec_sql_batches(cursor, f.read(), ignore_errors=ignore_errors)
 
 
-def _ensure_uw_reader(cursor_master: pyodbc.Cursor, cursor_opedia: pyodbc.Cursor, reader_password: str) -> None:
+def _ensure_uw_reader(
+    cursor_master: pyodbc.Cursor, cursor_opedia: pyodbc.Cursor, reader_password: str
+) -> None:
     """Create or update least-privilege uw_cmap_reader login and Opedia user."""
     escaped_pw = reader_password.replace("'", "''")
     cursor_master.execute(
@@ -78,7 +85,7 @@ def main() -> int:
     conn_master = _connect(server, "master", user, password, tls_verify)
     cursor_master = conn_master.cursor()
 
-    with open(os.path.join(base_path, "DB/mssql/db_init.sql"), "r", encoding="utf-8-sig") as f:
+    with open(os.path.join(base_path, "DB/mssql/db_init.sql"), encoding="utf-8-sig") as f:
         _exec_sql_batches(cursor_master, f.read(), ignore_errors=True)
 
     print("Connecting to Opedia...")
