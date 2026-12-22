@@ -352,7 +352,7 @@ def _insert_feature_stream(
     *,
     tolerance: float = 0.001,
     batch_size: int = 1000,
-    max_db_mb: float = 9200.0,
+    max_db_mb: float = 85000.0,
 ) -> int:
     insert_sql = (
         f"INSERT INTO dbo.{table_name} ("
@@ -432,7 +432,7 @@ def main() -> int:
     )
     parser.add_argument("--simplify-tolerance", type=float, default=0.001)
     parser.add_argument("--truncate", action="store_true")
-    parser.add_argument("--max-db-mb", type=float, default=9200.0)
+    parser.add_argument("--max-db-mb", type=float, default=85000.0)
     args = parser.parse_args()
 
     conn = get_db_connection()

@@ -397,7 +397,7 @@ def main() -> int:
     parser.add_argument("--table-name", default=DEFAULT_TABLE_NAME)
     parser.add_argument("--years", nargs="*", type=int, default=None)
     parser.add_argument("--truncate", action="store_true")
-    parser.add_argument("--max-db-mb", type=float, default=8500.0)
+    parser.add_argument("--max-db-mb", type=float, default=85000.0)
     parser.add_argument("--s3-bucket", default=os.environ.get("INGEST_S3_BUCKET", ""))
     parser.add_argument("--s3-prefix", default=os.environ.get("INGEST_S3_PREFIX", "airnow"))
     args = parser.parse_args()
