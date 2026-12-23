@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import json
 import pathlib
+import shutil
 import sys
 import time
 import urllib.error
@@ -146,11 +147,15 @@ def parse_perimeter_feature(
             props,
             (
                 "poly_PolygonDateTime",
+                "timeline_datetime",
+                "poly_perimeter_datetime",
                 "poly_DateCurrent",
+                "poly_datetime_current",
                 "poly_CreateDate",
                 "perimeter_datetime",
                 "DATE_CUR",
                 "snapshot_date",
+                "date",
                 "time",
             ),
         )
@@ -162,6 +167,12 @@ def parse_perimeter_feature(
     if prepared is None:
         return None
 
+    resolved_incident_id = _clean_irwin_id(
+        _first_present(
+            props, ("poly_IRWINID", "attr_IrwinID", "IRWINID", "irwin_id", "incident_id", "fire_id")
+        )
+    )
+
     raw_perim_id = _first_present(
         props, ("GlobalID", "perimeter_id", "poly_SourceGlobalID", "OBJECTID")
     )
@@ -169,18 +180,11 @@ def parse_perimeter_feature(
         perimeter_id = str(raw_perim_id).strip().strip("{}").lower()[:100]
     else:
         digest = hashlib.sha256(
-            f"{perim_dt.isoformat()}|{prepared.geometry_geojson}".encode()
+            f"{resolved_incident_id or ''}|{perim_dt.isoformat()}|{prepared.geometry_geojson}".encode()
         ).hexdigest()[:32]
         perimeter_id = digest
 
-    incident_id = (
-        _clean_irwin_id(
-            _first_present(
-                props, ("poly_IRWINID", "attr_IrwinID", "IRWINID", "irwin_id", "incident_id")
-            )
-        )
-        or perimeter_id
-    )
+    incident_id = resolved_incident_id or perimeter_id
 
     raw_name = _first_present(
         props, ("poly_IncidentName", "attr_IncidentName", "INCIDENT", "incident_name", "name")
@@ -191,12 +195,26 @@ def parse_perimeter_feature(
 
     discovery_dt = parse_flexible_datetime(
         _first_present(
-            props, ("attr_FireDiscoveryDateTime", "discovery_datetime", "discovery_time")
+            props,
+            (
+                "attr_FireDiscoveryDateTime",
+                "attr_fire_discovery_datetime",
+                "discovery_datetime",
+                "discovery_time",
+            ),
         )
     )
 
     raw_acres = _first_present(
-        props, ("poly_GISAcres", "poly_Acres_AutoCalc", "GIS_ACRES", "acres", "gis_acres")
+        props,
+        (
+            "poly_GISAcres",
+            "poly_Acres_AutoCalc",
+            "GIS_ACRES",
+            "acres",
+            "gis_acres",
+            "attr_incident_size",
+        ),
     )
     acres: float | None = None
     if raw_acres is not None:
@@ -208,7 +226,14 @@ def parse_perimeter_feature(
             acres = None
 
     raw_type = _first_present(
-        props, ("attr_IncidentTypeCategory", "FEATURE_CA", "incident_type", "type")
+        props,
+        (
+            "attr_IncidentTypeCategory",
+            "attr_incident_type_category",
+            "FEATURE_CA",
+            "incident_type",
+            "type",
+        ),
     )
     incident_type = (
         str(raw_type).strip().upper()[:20]
@@ -216,9 +241,13 @@ def parse_perimeter_feature(
         else None
     )
 
-    state = _clean_state(_first_present(props, ("attr_POOState", "state", "poo_state")))
+    state = _clean_state(
+        _first_present(props, ("attr_POOState", "attr_state", "state", "poo_state"))
+    )
 
-    raw_source = _first_present(props, ("poly_Source", "SOURCE", "source", "collection_method"))
+    raw_source = _first_present(
+        props, ("poly_Source", "SOURCE", "source", "attr_source", "collection_method")
+    )
     source = (
         str(raw_source).strip()[:100]
         if raw_source is not None and str(raw_source).strip()
@@ -393,6 +422,44 @@ def _insert_feature_stream(
     return total_inserted
 
 
+def download_s3_uri(s3_uri: str) -> pathlib.Path:
+    """Download an s3://bucket/key file to /tmp/fire_perimeters_s3 and return its local path."""
+    if not s3_uri.startswith("s3://"):
+        raise ValueError(f"Expected s3:// URI, got: {s3_uri}")
+    bucket_and_key = s3_uri[5:]
+    bucket, sep, key = bucket_and_key.partition("/")
+    if not sep or not bucket or not key:
+        raise ValueError(f"Invalid S3 URI (expected s3://bucket/key): {s3_uri}")
+
+    import boto3
+
+    cache_dir = pathlib.Path("/tmp/fire_perimeters_s3")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    basename = pathlib.PurePosixPath(key).name or "perimeters.geojsonl.gz"
+    local_path = cache_dir / basename
+    print(f"Downloading {s3_uri} -> {local_path}...")
+    s3 = boto3.client("s3")
+    s3.download_file(bucket, key, str(local_path))
+    return local_path
+
+
+def download_http_url(url: str) -> pathlib.Path:
+    """Stream an HTTP(S) URL to /tmp/fire_perimeters_url and return its local path."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Expected http(s) URL, got scheme: {parsed.scheme!r}")
+
+    cache_dir = pathlib.Path("/tmp/fire_perimeters_url")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    basename = pathlib.PurePosixPath(parsed.path).name or "perimeters.geojsonl.gz"
+    local_path = cache_dir / basename
+    print(f"Downloading perimeter file from {parsed.scheme}://{parsed.netloc}/{basename}...")
+    req = urllib.request.Request(url, headers={"User-Agent": "CMAP-DBIngest/1.0"})
+    with urllib.request.urlopen(req, timeout=300) as resp, open(local_path, "wb") as out_fh:
+        shutil.copyfileobj(resp, out_fh)
+    return local_path
+
+
 def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
     """Register dbo.tblFire_Perimeters in CMAP catalog with Visualize = 0."""
     register_polygon_catalog_metadata(
@@ -405,11 +472,21 @@ def update_catalog_metadata(cursor: pyodbc.Cursor, table_name: str) -> None:
         data_source="NIFC WFIGS",
         distributor="USFS AirFire / NIFC",
         description=(
-            "Authoritative US interagency wildland fire perimeter polygons from NIFC WFIGS, "
-            "simplified to 4-decimal WGS84 GeoJSON for contextual map overlays."
+            "Authoritative US interagency wildland fire perimeter polygons and daily progression "
+            "snapshots from NIFC WFIGS, simplified to 4-decimal WGS84 GeoJSON for contextual map "
+            "overlays."
         ),
         comment="NIFC WFIGS interagency fire perimeters (polygon overlay table; Visualize=0).",
-        keywords=["fire", "wildfire", "perimeter", "NIFC", "WFIGS", "IRWIN", "burn area"],
+        keywords=[
+            "fire",
+            "wildfire",
+            "perimeter",
+            "progression",
+            "NIFC",
+            "WFIGS",
+            "IRWIN",
+            "burn area",
+        ],
         sensor_like="%Satellite%",
     )
 
@@ -425,6 +502,18 @@ def main() -> int:
         default=None,
         help="Optional path to local .geojson/.geojson.gz/.geojsonl file or directory.",
     )
+    parser.add_argument(
+        "--s3-uri",
+        type=str,
+        default=None,
+        help="Optional s3://bucket/key path to a GeoJSON/NDJSON(.gz) fire perimeter file.",
+    )
+    parser.add_argument(
+        "--url",
+        type=str,
+        default=None,
+        help="Optional HTTP(S) URL to a GeoJSON/NDJSON(.gz) fire perimeter file.",
+    )
     parser.add_argument("--years", nargs="*", type=int, default=[2022, 2023, 2024, 2025])
     parser.add_argument("--start-date", type=str, default=None, help="YYYY-MM-DD start date (UTC)")
     parser.add_argument(
@@ -435,22 +524,34 @@ def main() -> int:
     parser.add_argument("--max-db-mb", type=float, default=85000.0)
     args = parser.parse_args()
 
+    input_path: pathlib.Path | None = None
+    input_label: str | None = None
+    if args.file is not None:
+        if not args.file.exists():
+            raise FileNotFoundError(f"Input GeoJSON path does not exist: {args.file}")
+        input_path = args.file
+        input_label = str(args.file)
+    elif args.s3_uri:
+        input_path = download_s3_uri(args.s3_uri)
+        input_label = args.s3_uri
+    elif args.url:
+        input_path = download_http_url(args.url)
+        input_label = input_path.name
+
     conn = get_db_connection()
     cursor = conn.cursor()
     ensure_table(cursor, args.table_name, truncate=args.truncate)
 
-    if args.file is not None:
-        if not args.file.exists():
-            raise FileNotFoundError(f"Input GeoJSON path does not exist: {args.file}")
-        print(f"Loading fire perimeters from local path: {args.file}")
+    if input_path is not None:
+        print(f"Loading fire perimeters from path: {input_path}")
         count = _insert_feature_stream(
             cursor,
             args.table_name,
-            iter_geojson_file_features(args.file),
+            iter_geojson_file_features(input_path),
             tolerance=args.simplify_tolerance,
             max_db_mb=args.max_db_mb,
         )
-        print(f"Processed {count:,} fire perimeter records from {args.file}.")
+        print(f"Processed {count:,} fire perimeter records from {input_label}.")
     elif args.start_date or args.end_date:
         start_d = dt.date.fromisoformat(args.start_date) if args.start_date else dt.date(2022, 1, 1)
         end_d = (

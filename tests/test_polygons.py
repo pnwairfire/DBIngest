@@ -162,6 +162,110 @@ def test_iter_geojson_file_features_gzip_and_ndjson(tmp_path: pathlib.Path) -> N
     assert len(feats) == 1
     assert feats[0]["properties"]["incident_id"] == "inc-1"
 
+    ndjson_gz = tmp_path / "progression.geojsonl.gz"
+    with gzip.open(ndjson_gz, "wt", encoding="utf-8") as fh:
+        for idx in (1, 2):
+            feat = {
+                "type": "Feature",
+                "properties": {
+                    "fire_id": "fire-abc",
+                    "timeline_datetime": f"2025-08-0{idx} 12:00:00",
+                },
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [
+                        [[-120, 39], [-119.9, 39], [-119.9, 39.1], [-120, 39.1], [-120, 39]]
+                    ],
+                },
+            }
+            fh.write(json.dumps(feat) + "\n")
+
+    streamed = list(iter_geojson_file_features(ndjson_gz))
+    assert len(streamed) == 2
+    assert [f["properties"]["timeline_datetime"] for f in streamed] == [
+        "2025-08-01 12:00:00",
+        "2025-08-02 12:00:00",
+    ]
+
+
+def test_parse_perimeter_feature_airfire_progression_schema() -> None:
+    snap1 = {
+        "type": "Feature",
+        "properties": {
+            "fire_id": "00362b0f-1ac2-40fa-9466-828dd44161b9",
+            "timeline_datetime": "2025-08-30 17:29:00",
+            "incident_name": "BLACKHAWK MOUNTAIN",
+            "poly_datetime_current": "2025-08-31 04:57:06",
+            "poly_perimeter_datetime": "2025-08-30 17:29:00",
+            "attr_source": "IRWIN",
+            "attr_incident_size": 9.0,
+            "attr_fire_discovery_datetime": "2025-08-30 02:18:00",
+            "attr_incident_type_category": "WF",
+            "attr_state": "US-WA",
+            "date": "2025-08-30",
+        },
+        "geometry": {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [
+                    [
+                        [-117.825, 48.861],
+                        [-117.820, 48.861],
+                        [-117.820, 48.865],
+                        [-117.825, 48.865],
+                        [-117.825, 48.861],
+                    ]
+                ]
+            ],
+        },
+    }
+    snap2 = {
+        "type": "Feature",
+        "properties": {
+            "fire_id": "00362b0f-1ac2-40fa-9466-828dd44161b9",
+            "timeline_datetime": "2025-08-31 17:54:17",
+            "incident_name": "BLACKHAWK MOUNTAIN",
+            "poly_datetime_current": "2025-08-31 17:54:17",
+            "poly_perimeter_datetime": None,
+            "attr_source": "IRWIN",
+            "attr_incident_size": 55.0,
+            "attr_fire_discovery_datetime": "2025-08-30 02:18:00",
+            "attr_incident_type_category": "WF",
+            "attr_state": "US-WA",
+            "date": "2025-08-31",
+        },
+        "geometry": {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [
+                    [
+                        [-117.830, 48.860],
+                        [-117.818, 48.860],
+                        [-117.818, 48.867],
+                        [-117.830, 48.867],
+                        [-117.830, 48.860],
+                    ]
+                ]
+            ],
+        },
+    }
+    r1 = parse_perimeter_feature(snap1)
+    r2 = parse_perimeter_feature(snap2)
+    assert r1 is not None and r2 is not None
+    # Both share the same incident_id (fire_id) and have distinct perimeter_ids
+    assert r1[4] == "00362b0f-1ac2-40fa-9466-828dd44161b9"
+    assert r2[4] == "00362b0f-1ac2-40fa-9466-828dd44161b9"
+    assert r1[5] != r2[5]
+    # Timestamps, discovery_time, acres, type, state, source
+    assert r1[0] == dt.datetime(2025, 8, 30, 17, 29, 0)
+    assert r2[0] == dt.datetime(2025, 8, 31, 17, 54, 17)
+    assert r1[6] == "BLACKHAWK MOUNTAIN"
+    assert r1[7] == dt.datetime(2025, 8, 30, 2, 18, 0)
+    assert r1[8] == 9.0 and r2[8] == 55.0
+    assert r1[9] == "WF" and r2[9] == "WF"
+    assert r1[10] == "WA" and r2[10] == "WA"
+    assert r1[11] == "IRWIN" and r2[11] == "IRWIN"
+
 
 def test_parse_hms_smoke_zip_bytes(tmp_path: pathlib.Path) -> None:
     shp_prefix = tmp_path / "hms_smoke20240725"

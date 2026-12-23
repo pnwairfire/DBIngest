@@ -16,9 +16,9 @@ RUN apt-get update && apt-get install -y ca-certificates curl gnupg unixodbc-dev
 WORKDIR /app/DBIngest
 ENV PYTHONUNBUFFERED=1
 
-# Copy pyproject.toml and install runtime dependencies with uv
-COPY DBIngest/pyproject.toml ./
-RUN uv sync --no-dev
+# Copy pyproject.toml + uv.lock and install runtime dependencies with uv
+COPY DBIngest/pyproject.toml DBIngest/uv.lock ./
+RUN uv sync --no-dev --frozen
 
 # Copy source code and schema init scripts (datasets are streamed from S3 at runtime)
 COPY DBIngest /app/DBIngest
