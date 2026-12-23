@@ -68,7 +68,7 @@ def get_database_size_mb(cursor: pyodbc.Cursor) -> float:
 
 
 def ensure_table(cursor: pyodbc.Cursor, table_name: str, truncate: bool = False) -> None:
-    """Create the CMAP observation table and unique spatial-temporal index if absent."""
+    """Create the CMAP observation table and spatial-temporal indexes if absent."""
     cursor.execute(
         f"""
         IF OBJECT_ID('dbo.{table_name}', 'U') IS NULL
@@ -83,7 +83,19 @@ def ensure_table(cursor: pyodbc.Cursor, table_name: str, truncate: bool = False)
             );
             CREATE UNIQUE NONCLUSTERED INDEX IX_{table_name}_time_lat_lon_depth
             ON dbo.{table_name} ([time] ASC, [lat] ASC, [lon] ASC, [depth] ASC);
-        END
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM sys.indexes
+            WHERE name = 'IX_{table_name}_time_desc_lat_lon_cover'
+              AND object_id = OBJECT_ID('dbo.{table_name}')
+        )
+        BEGIN
+            CREATE NONCLUSTERED INDEX IX_{table_name}_time_desc_lat_lon_cover
+            ON dbo.{table_name} ([time] DESC, [lat] ASC, [lon] ASC)
+            INCLUDE ([pm25], [depth], [deviceDeploymentID]);
+        END;
         """
     )
     if truncate:
